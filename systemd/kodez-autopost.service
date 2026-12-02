@@ -1,0 +1,33 @@
+[Unit]
+Description=KODEZ Instant AutoPost Button Bot
+Documentation=file:///opt/kodez-instant-autopost/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kodez
+Group=kodez
+WorkingDirectory=/opt/kodez-instant-autopost
+ExecStart=/opt/kodez-instant-autopost/.venv/bin/python /opt/kodez-instant-autopost/bot.py
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+
+# Hardening (low privilege, read-only system, writable data folder only)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/kodez-instant-autopost/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+# Low-resource VPS friendly
+MemoryMax=300M
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
