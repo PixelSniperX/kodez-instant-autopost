@@ -1,8 +1,8 @@
 # KODEZ Instant AutoPost Button Bot
 **Build. Automate. Scale.**
 
-Send the bot a photo with a link in the caption and it publishes the photo to your Telegram
-channel **immediately**, with two inline buttons: `[ බලන්න ] [ Download ]`, both opening your link.
+Send the bot a photo, video or GIF with a link in the caption and it publishes it to your Telegram
+channel **immediately**, with two stacked inline buttons (`බලන්න` above `Download`), both opening your link.
 The admin's caption and the link text are never shown in the channel post.
 
 There is no scheduling, no posting queue and no delayed publishing. Every valid photo is
@@ -76,18 +76,64 @@ Then, in Telegram: open your bot → `/start` → `/setchannel` (skip if `DEFAUL
 ## Using the bot
 | Action | Result |
 |---|---|
-| Photo + caption containing `https://example.com/file` | Photo posted instantly with `බලන්න` and `Download` buttons |
+| Photo, video or GIF + caption containing `https://example.com/file` | Posted instantly with `බලන්න` and `Download` buttons |
 | Caption with several links | First valid link used, you are told |
-| Photo without caption / without valid link | Rejected, nothing published |
+| Media without caption / without valid link | Rejected, nothing published |
 | Text, stickers, files, albums | Rejected with a hint |
 
 Notes:
-- Photos are re-used by Telegram file ID, so there is no extra re-compression by the bot. Photos sent as "photos" are already compressed by Telegram; images sent as "files" are not accepted.
+- Photos, videos and GIFs are re-sent by Telegram file ID: the bot downloads nothing and does not re-encode, so there is no size limit from the bot's side. Media sent as a "file/document" is not accepted; send it as regular media.
 - If a network failure happens mid-publish, the bot says delivery is **unconfirmed** and asks you to check the channel before resending, to avoid duplicates.
 - Photos that reach the bot long after they were sent (for example while it was offline) are rejected, controlled by `STALE_MESSAGE_SECONDS`, so nothing is published late by surprise.
 - `/test` posts a silent test message to the channel and deletes it right away.
 
-## Update safely
+## Deploy from GitHub (recommended)
+**A. Push the project to a private GitHub repo** (from your computer, inside the unzipped folder):
+```bash
+git init -b main && git add . && git commit -m "Initial commit"
+git remote add origin git@github.com:YOUR_USER/kodez-instant-autopost.git
+git push -u origin main
+```
+`.env`, the database and the virtualenv are git-ignored, so no secrets are uploaded.
+
+**B. Give the VPS read-only access (deploy key)** on the VPS:
+```bash
+sudo ssh-keygen -t ed25519 -f /root/.ssh/kodez_deploy -N "" -C "kodez-vps"
+sudo cat /root/.ssh/kodez_deploy.pub     # GitHub repo -> Settings -> Deploy keys -> Add (leave write access OFF)
+printf 'Host github.com\n  IdentityFile /root/.ssh/kodez_deploy\n  IdentitiesOnly yes\n' | sudo tee -a /root/.ssh/config
+sudo chmod 600 /root/.ssh/config
+sudo ssh-keyscan github.com | sudo tee -a /root/.ssh/known_hosts >/dev/null
+```
+
+**C. Clone and install**
+```bash
+sudo apt update && sudo apt install -y git python3 python3-venv python3-pip
+sudo git clone git@github.com:YOUR_USER/kodez-instant-autopost.git /opt/kodez-instant-autopost
+cd /opt/kodez-instant-autopost
+sudo ./install.sh --service
+sudo nano .env && sudo systemctl restart kodez-autopost
+```
+
+**D. Update after every `git push`** (backs up data, pulls, restarts, auto-rolls back if the bot fails to start):
+```bash
+sudo /opt/kodez-instant-autopost/update.sh main
+```
+
+**E. Optional: auto-deploy on push** with the included GitHub Actions workflow (runs tests, then deploys).
+1. On the VPS create a deploy login and allow only the update script:
+```bash
+sudo adduser --disabled-password --gecos "" deployer
+echo 'deployer ALL=(root) NOPASSWD: /opt/kodez-instant-autopost/update.sh' | sudo tee /etc/sudoers.d/kodez-deploy
+sudo chmod 440 /etc/sudoers.d/kodez-deploy
+ssh-keygen -t ed25519 -f ./ci_key -N ""          # run on your computer
+# put ci_key.pub into /home/deployer/.ssh/authorized_keys (mode 600, dir 700, owned by deployer)
+```
+2. GitHub repo -> Settings -> Secrets and variables -> Actions -> add:
+`VPS_HOST` (IP/domain), `VPS_USER` (`deployer`), `VPS_SSH_KEY` (contents of `ci_key`),
+`VPS_KNOWN_HOSTS` (output of `ssh-keyscan -H YOUR_VPS_IP`).
+3. Every push to `main` now tests and deploys. Delete `ci_key` from your computer afterwards.
+
+## Update safely (manual ZIP method)
 ```bash
 cd /opt/kodez-instant-autopost
 sudo systemctl stop kodez-autopost
@@ -129,7 +175,7 @@ kodez-instant-autopost/
 ├── database.py          SQLite (aiosqlite): admins, settings, posts, error_log, processed_updates
 ├── middlewares.py       admin-only access + duplicate update protection
 ├── utils.py             small helpers
-├── handlers/            start.py, photo.py, admin.py, errors.py
+├── handlers/            start.py, photo.py (shared media flow), video.py, admin.py, errors.py
 ├── keyboards/inline.py  the two URL buttons
 ├── services/            publisher.py, url_validator.py
 ├── tests/               URL validator unit tests (python -m unittest discover -s tests)
