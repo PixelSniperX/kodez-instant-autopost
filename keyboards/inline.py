@@ -8,12 +8,14 @@ DOWNLOAD_LABEL = "Download"
 
 
 def build_post_keyboard(url: str) -> InlineKeyboardMarkup:
-    """Two URL buttons on one row: [ බලන්න ] [ Download ], both opening ``url``."""
+    """Two stacked URL buttons (one per row), both opening ``url``:
+
+    [ බලන්න ]
+    [ Download ]
+    """
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [
-                InlineKeyboardButton(text=VIEW_LABEL, url=url),
-                InlineKeyboardButton(text=DOWNLOAD_LABEL, url=url),
-            ]
+            [InlineKeyboardButton(text=VIEW_LABEL, url=url)],
+            [InlineKeyboardButton(text=DOWNLOAD_LABEL, url=url)],
         ]
     )
