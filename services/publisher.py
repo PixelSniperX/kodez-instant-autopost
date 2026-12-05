@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from aiogram import Bot
 from aiogram.enums import ChatType
@@ -66,7 +67,7 @@ def explain_telegram_error(exc: TelegramAPIError) -> str:
         if "button_url_invalid" in text:
             return "Telegram rejected the URL for the inline buttons. Check that the link is valid."
         if "wrong file identifier" in text or "wrong remote file" in text:
-            return "Telegram could not use this photo. Please send it again."
+            return "Telegram could not use this file. Please send it again."
         if "message to delete not found" in text:
             return "The test message was already removed."
         return f"Telegram rejected the request: {exc.message}"
@@ -152,14 +153,25 @@ async def send_and_remove_test_message(bot: Bot, chat_id: int) -> bool:
 
 
 # ---------------------------------------------------------------------- publishing
-async def publish_photo(bot: Bot, chat_id: int, photo_file_id: str, url: str) -> PublishOutcome:
-    """Publish the photo (no caption) with the two URL buttons. Success means Telegram confirmed."""
+MediaKind = Literal["photo", "video", "animation"]
+
+
+async def publish_media(
+    bot: Bot, chat_id: int, kind: MediaKind, file_id: str, url: str
+) -> PublishOutcome:
+    """Publish a photo, video or GIF (no caption) with the two stacked URL buttons.
+
+    The media is re-sent by Telegram file ID, so nothing is downloaded or re-encoded.
+    Success is only reported when Telegram confirms the post.
+    """
+    markup = build_post_keyboard(url)
     try:
-        sent = await bot.send_photo(
-            chat_id=chat_id,
-            photo=photo_file_id,  # re-uses Telegram's stored copy: no re-compression
-            reply_markup=build_post_keyboard(url),
-        )
+        if kind == "video":
+            sent = await bot.send_video(chat_id=chat_id, video=file_id, reply_markup=markup)
+        elif kind == "animation":
+            sent = await bot.send_animation(chat_id=chat_id, animation=file_id, reply_markup=markup)
+        else:
+            sent = await bot.send_photo(chat_id=chat_id, photo=file_id, reply_markup=markup)
     except TelegramNetworkError:
         logger.warning("Network error while publishing; delivery status is unknown.")
         return PublishOutcome(
