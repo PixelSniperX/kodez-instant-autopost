@@ -1,4 +1,5 @@
-"""Photo handler: validate the caption URL and publish to the channel immediately."""
+"""Photo handler and the shared media flow (photo / video / GIF): validate the caption URL and
+publish to the channel immediately."""
 from __future__ import annotations
 
 import logging
@@ -10,7 +11,7 @@ from aiogram.types import Message
 
 from config import Settings
 from database import Database
-from services.publisher import build_post_links, publish_photo
+from services.publisher import MediaKind, build_post_links, publish_media
 from services.url_validator import find_urls
 from utils import esc
 
@@ -20,10 +21,7 @@ router = Router(name="photo")
 _ALBUM_NOTICES: dict[str, float] = {}
 _ALBUM_NOTICE_TTL = 120.0
 
-NO_CAPTION_TEXT = (
-    "❌ <b>Not published.</b> The photo has no caption.\n"
-    "Send the photo again with a link (http:// or https://) in the caption."
-)
+LABELS: dict[str, str] = {"photo": "photo", "video": "video", "animation": "GIF"}
 
 
 def _album_notice_needed(media_group_id: str | None) -> bool:
@@ -41,6 +39,20 @@ def _album_notice_needed(media_group_id: str | None) -> bool:
 
 @router.message(F.photo)
 async def on_photo(message: Message, bot: Bot, db: Database, settings: Settings) -> None:
+    await process_media(message, bot, db, settings, kind="photo", file_id=message.photo[-1].file_id)
+
+
+async def process_media(
+    message: Message,
+    bot: Bot,
+    db: Database,
+    settings: Settings,
+    *,
+    kind: MediaKind,
+    file_id: str,
+) -> None:
+    """Validate and publish one photo/video/GIF immediately. Used by the photo and video handlers."""
+    label = LABELS[kind]
     admin_id = message.from_user.id if message.from_user else None
 
     # Messages that sat in Telegram's backlog while the bot was offline are not published late.
@@ -48,7 +60,7 @@ async def on_photo(message: Message, bot: Bot, db: Database, settings: Settings)
         age = (datetime.now(timezone.utc) - message.date).total_seconds()
         if age > settings.stale_message_seconds:
             await message.answer(
-                "⌛ <b>Not published.</b> This photo was sent while the bot was offline or "
+                f"⌛ <b>Not published.</b> This {label} was sent while the bot was offline or "
                 "unreachable. Please send it again to publish it now."
             )
             return
@@ -57,11 +69,15 @@ async def on_photo(message: Message, bot: Bot, db: Database, settings: Settings)
     if not caption.strip():
         if _album_notice_needed(message.media_group_id):
             extra = (
-                "\nℹ️ Albums are not supported: send each photo as its own message, with its own link."
+                f"\nℹ️ Albums are not supported: send each {label} as its own message, with its own link."
                 if message.media_group_id
                 else ""
             )
-            await message.answer(NO_CAPTION_TEXT + extra)
+            await message.answer(
+                f"❌ <b>Not published.</b> The {label} has no caption.\n"
+                f"Send the {label} again with a link (http:// or https://) in the caption."
+                + extra
+            )
         return
 
     scan = find_urls(caption, message.caption_entities)
@@ -82,7 +98,7 @@ async def on_photo(message: Message, bot: Bot, db: Database, settings: Settings)
         return
 
     url = scan.valid[0]
-    outcome = await publish_photo(bot, channel.chat_id, message.photo[-1].file_id, url)
+    outcome = await publish_media(bot, channel.chat_id, kind, file_id, url)
 
     if not outcome.ok:
         error = outcome.error or "Unknown error."
@@ -124,7 +140,7 @@ async def on_photo(message: Message, bot: Bot, db: Database, settings: Settings)
 
     username = outcome.chat_username or channel.username
     public_link, members_link = build_post_links(channel.chat_id, outcome.message_id or 0, username)
-    lines = [f"✅ <b>Published</b> to <b>{esc(channel.title)}</b>."]
+    lines = [f"✅ {label.capitalize() if label != 'GIF' else 'GIF'} <b>published</b> to <b>{esc(channel.title)}</b>."]
     if public_link:
         lines.append(f"🔗 {esc(public_link)}")
     elif members_link:
@@ -152,11 +168,11 @@ async def on_unsupported(message: Message) -> None:
     elif message.text:
         await message.answer(
             "❌ Text messages are not published.\n"
-            "Send a <b>photo</b> with a link (http:// or https://) in its caption."
+            "Send a <b>photo</b> or <b>video</b> with a link (http:// or https://) in its caption."
         )
     else:
         await message.answer(
             f"❌ Unsupported message type (<code>{esc(message.content_type)}</code>).\n"
-            "Please send a <b>photo</b> with a link in its caption. "
-            "If you sent an image as a file, send it again as a regular photo."
+            "Please send a <b>photo</b>, <b>video</b> or <b>GIF</b> with a link in its caption. "
+            "If you sent it as a file, send it again as regular media (not as a file/document)."
         )
