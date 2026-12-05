@@ -18,7 +18,7 @@ from aiogram.types import BotCommand
 
 from config import BOT_NAME, ConfigError, Settings, load_settings
 from database import Database
-from handlers import admin, errors, photo, start
+from handlers import admin, errors, photo, start, video
 from middlewares import AccessMiddleware
 from services.publisher import ChannelError, check_channel_access, parse_channel_identifier
 
@@ -101,7 +101,8 @@ async def main() -> None:
     dp.update.outer_middleware(AccessMiddleware(db))
     dp.include_router(start.router)
     dp.include_router(admin.router)
-    dp.include_router(photo.router)  # keep last: contains the catch-all handler
+    dp.include_router(video.router)
+    dp.include_router(photo.router)  # keep after video: contains the catch-all handler
     dp.include_router(errors.router)
 
     try:
